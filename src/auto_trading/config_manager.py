@@ -518,7 +518,7 @@ class AutoTradingConfigManager:
         except Exception as e:
             print(f"로그 파일 정리 실패: {e}")
     
-    def get_execution_history(self, days=7):
+    def get_execution_history(self, days=30):
         """실행 이력 조회 (간단한 요약 정보만)"""
         try:
             if not self.trading_result_file.exists():
@@ -669,6 +669,94 @@ class AutoTradingConfigManager:
         except Exception as e:
             print(f"마지막 실행 시간 조회 실패: {e}")
             return None
+
+    def _remove_execution_section_from_file(self, log_path: Path, execution_time: str) -> bool:
+        """
+        로그 파일에서 특정 실행시각(YYYY-MM-DD HH:MM:SS) 섹션 1건 제거.
+        반환: 실제로 삭제한 경우 True
+        """
+        if not log_path.exists():
+            return False
+
+        content = log_path.read_text(encoding='utf-8')
+        marker = f"⏰ 실행 시간: {execution_time}"
+        marker_idx = content.find(marker)
+        if marker_idx < 0:
+            return False
+
+        # 섹션 시작: marker 앞의 구분선(====...) 시작 위치
+        sep_start = content.rfind('====', 0, marker_idx)
+        if sep_start < 0:
+            section_start = marker_idx
+        else:
+            # 구분선 줄의 맨 앞(= 연속 시작)으로 이동
+            line_start = content.rfind('\n', 0, sep_start)
+            section_start = 0 if line_start < 0 else line_start + 1
+
+        # 다음 섹션 시작: marker 이후의 다음 구분선
+        after_marker = marker_idx + len(marker)
+        next_sep = content.find('\n====', after_marker)
+        if next_sep < 0:
+            section_end = len(content)
+        else:
+            section_end = next_sep + 1  # '\n' 다음부터 다음 섹션
+
+        new_content = content[:section_start] + content[section_end:]
+        # 파일 앞뒤 공백만 정리(내용이 비면 빈 파일)
+        if not new_content.strip():
+            new_content = ""
+        log_path.write_text(new_content, encoding='utf-8')
+        return True
+
+    def delete_execution_history(self, execution_time: str, details_file: str = None):
+        """
+        실행 이력 1건 삭제 (스케줄 '오늘 이미 실행' 해제가 목적).
+        - trading_result.log
+        - trading_result_YYYY-MM-DD.log (해당일 파일)
+        - execution_details JSON (있으면)
+        """
+        try:
+            execution_time = (execution_time or "").strip()
+            if not execution_time:
+                return False, "execution_time이 필요합니다."
+
+            # 형식 검증
+            try:
+                dt = datetime.strptime(execution_time, '%Y-%m-%d %H:%M:%S')
+            except ValueError:
+                return False, "execution_time 형식이 올바르지 않습니다. (YYYY-MM-DD HH:MM:SS)"
+
+            removed_any = False
+            removed_files = []
+
+            # 통합 로그
+            if self._remove_execution_section_from_file(self.trading_result_file, execution_time):
+                removed_any = True
+                removed_files.append(str(self.trading_result_file.name))
+
+            # 날짜별 로그
+            day_log = self.trading_result_file.parent / f"trading_result_{dt.strftime('%Y-%m-%d')}.log"
+            if self._remove_execution_section_from_file(day_log, execution_time):
+                removed_any = True
+                removed_files.append(str(day_log.name))
+
+            # 상세 JSON
+            detail_name = (details_file or "").strip()
+            if detail_name:
+                if '/' in detail_name or '\\' in detail_name or '..' in detail_name:
+                    return False, "잘못된 details_file 입니다."
+                detail_path = self.trading_result_file.parent / "execution_details" / detail_name
+                if detail_path.exists():
+                    detail_path.unlink()
+                    removed_files.append(f"execution_details/{detail_name}")
+                    removed_any = True
+
+            if not removed_any:
+                return False, "해당 실행 이력을 찾지 못했습니다."
+
+            return True, f"삭제 완료: {', '.join(removed_files)}"
+        except Exception as e:
+            return False, f"실행 이력 삭제 실패: {e}"
 
 
 # 전역 인스턴스들 (서버별)

@@ -81,6 +81,8 @@ class AutoTradingScheduler:
         # - 주문 접수 후 체결까지 시간이 걸릴 수 있으므로, 같은 종목에 대해 일정 시간 재주문을 막는다.
         self._stoploss_cooldowns = {}  # {stock_code: datetime}
         self._stoploss_cooldown_seconds = 5 * 60  # 5분
+        # 오늘 이미 실행됨 스킵 로그는 같은 날 반복 출력 방지
+        self._last_today_executed_skip_log_date = None
         
         # 로거는 멀티프로세싱 프로세스 내부에서 생성 (직렬화 문제 방지)
         self.auto_trading_logger = None
@@ -254,6 +256,13 @@ class AutoTradingScheduler:
             # 오늘 이미 실행했는지 확인
             # - 장중손절감시는 자동매매와 별개이므로 '오늘 실행됨' 판정에서 제외
             if self.config_manager.is_today_executed(exclude_execution_types=["장중손절감시"]):
+                today_str = datetime.now().strftime('%Y-%m-%d')
+                if self._last_today_executed_skip_log_date != today_str:
+                    self.auto_trading_logger.info(
+                        f"⏭️ 오늘 이미 실행 이력이 있어 스케줄 자동매매를 스킵합니다. "
+                        f"(서버: {self.server_type}, 스케줄: {config.get('schedule_time', 'N/A')})"
+                    )
+                    self._last_today_executed_skip_log_date = today_str
                 return
             
             # 현재 실행 중인지 확인 (중복 실행 방지)

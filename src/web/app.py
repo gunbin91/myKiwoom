@@ -3077,7 +3077,7 @@ def get_auto_trading_history():
     """자동매매 실행 이력 조회"""
     try:
         server_type = get_request_server_type()
-        days = request.args.get('days', 7, type=int)
+        days = request.args.get('days', 30, type=int)
         history = get_config_manager_for(server_type).get_execution_history(days)
         return jsonify({
             'success': True,
@@ -3089,6 +3089,34 @@ def get_auto_trading_history():
             'success': False,
             'message': f'이력 조회 실패: {str(e)}'
         })
+
+
+@app.route('/api/auto-trading/history/delete', methods=['POST'])
+def delete_auto_trading_history():
+    """자동매매 실행 이력 1건 삭제 (테스트 이력으로 스케줄이 막힐 때 사용)"""
+    try:
+        server_type = get_request_server_type()
+        data = request.get_json(silent=True) or {}
+        execution_time = (data.get('execution_time') or '').strip()
+        details_file = (data.get('details_file') or '').strip() or None
+
+        ok, message = get_config_manager_for(server_type).delete_execution_history(
+            execution_time=execution_time,
+            details_file=details_file,
+        )
+        if not ok:
+            return jsonify({'success': False, 'message': message}), 400
+
+        get_web_logger().info(
+            f"🗑️ 실행 이력 삭제 (서버: {server_type}, 시각: {execution_time}, 상세: {details_file or '-'})"
+        )
+        return jsonify({'success': True, 'message': message})
+    except Exception as e:
+        get_web_logger().error(f"자동매매 이력 삭제 실패: {e}")
+        return jsonify({
+            'success': False,
+            'message': f'이력 삭제 실패: {str(e)}'
+        }), 500
 
 
 @app.route('/api/auto-trading/execution-detail')

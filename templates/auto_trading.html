@@ -445,11 +445,12 @@
                 <th>매수</th>
                 <th>매도</th>
                 <th>상세</th>
+                <th>삭제</th>
               </tr>
             </thead>
             <tbody id="execution-history-tbody">
               <tr>
-                <td colspan="6" class="text-center text-muted">
+                <td colspan="7" class="text-center text-muted">
                   실행 이력이 없습니다.
                 </td>
               </tr>
@@ -1353,18 +1354,23 @@
 
           if (data.data.length === 0) {
             tbody.innerHTML =
-              '<tr><td colspan="6" class="text-center text-muted">실행 이력이 없습니다.</td></tr>';
+              '<tr><td colspan="7" class="text-center text-muted">실행 이력이 없습니다.</td></tr>';
           } else {
             data.data.forEach((execution, index) => {
               const row = document.createElement("tr");
 
               // 실행 구분 파싱
-              let executionType = "자동";
+              let executionType = execution.execution_type || "자동";
               let typeBadgeClass = "bg-info";
-              if (execution.message && execution.message.includes("[수동]")) {
+              if (executionType === "수동" || (execution.message && execution.message.includes("[수동]"))) {
                 executionType = "수동";
                 typeBadgeClass = "bg-warning";
+              } else if (executionType === "장중손절감시") {
+                typeBadgeClass = "bg-secondary";
               }
+
+              const execTimeAttr = String(execution.execution_time || "").replace(/"/g, "&quot;");
+              const detailsAttr = String(execution.details_file || "").replace(/"/g, "&quot;");
 
               row.innerHTML = `
                             <td>${execution.execution_time}</td>
@@ -1381,6 +1387,14 @@
                                 <i class="fas fa-eye"></i> 상세
                               </button>
                             </td>
+                            <td>
+                              <button class="btn btn-sm btn-outline-danger"
+                                data-execution-time="${execTimeAttr}"
+                                data-details-file="${detailsAttr}"
+                                onclick="deleteExecutionHistory(this)">
+                                <i class="fas fa-trash"></i>
+                              </button>
+                            </td>
                         `;
               row.setAttribute('data-execution', JSON.stringify(execution));
               tbody.appendChild(row);
@@ -1390,6 +1404,46 @@
       })
       .catch((error) => {
         console.error("실행 이력 로드 실패:", error);
+      });
+  }
+
+  // 실행이력 1건 삭제 (테스트 이력으로 스케줄이 막힐 때 사용)
+  function deleteExecutionHistory(btn) {
+    const executionTime = btn.getAttribute("data-execution-time") || "";
+    const detailsFile = btn.getAttribute("data-details-file") || "";
+    if (!executionTime) {
+      alert("삭제할 실행 시각 정보가 없습니다.");
+      return;
+    }
+    if (!confirm(`이 실행 이력을 삭제할까요?\n\n${executionTime}\n\n삭제하면 당일 스케줄 자동매매가 다시 실행될 수 있습니다.`)) {
+      return;
+    }
+
+    btn.disabled = true;
+    fetch("/api/auto-trading/history/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        execution_time: executionTime,
+        details_file: detailsFile || null,
+      }),
+    })
+      .then((r) => r.json())
+      .then((resp) => {
+        if (!resp.success) {
+          throw new Error(resp.message || "삭제 실패");
+        }
+        if (typeof showAlert === "function") {
+          showAlert(resp.message || "삭제되었습니다.", "success");
+        } else {
+          alert(resp.message || "삭제되었습니다.");
+        }
+        loadExecutionHistory();
+      })
+      .catch((err) => {
+        console.error("실행 이력 삭제 실패:", err);
+        alert("실행 이력 삭제 실패: " + (err.message || err));
+        btn.disabled = false;
       });
   }
 
@@ -1419,6 +1473,10 @@
       }
     }
   }
+
+  // onclick 핸들러용 전역 노출
+  window.showExecutionDetail = showExecutionDetail;
+  window.deleteExecutionHistory = deleteExecutionHistory;
 
   function loadExecutionDetailJson(detailsFile) {
     const container = document.getElementById("execution-extra-details");
