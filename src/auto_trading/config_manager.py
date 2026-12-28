@@ -45,7 +45,14 @@ class AutoTradingConfigManager:
                     "take_profit_pct": 5.0,   # 익절률
                     "stop_loss_pct": 3.0,     # 손절률
                     "top_n": 5,               # 매수 종목 수
-                    "buy_universe_rank": 20,  # 매수 대상 범위
+                    "rank_from": 1,           # 매수 시작 순위
+                    "rank_to": 20,            # 매수 끝 순위 (범위 밖은 리필하지 않음)
+                    "buy_universe_rank": 20,  # 하위호환(=rank_to)
+                    "exclude_bb_gt_1_2": True,  # BB_Position > 1.2 매수 제외 후 다음 순위 리필
+                    "exclude_rf_lgbm_gap_gt_0_22": True,  # RF−LGBM 갭 > 0.22 매수 제외 후 리필
+                    "exclude_upper_limit_gte_29": True,  # 당일등락률 ≥ +29% (상한가) 매수 제외 후 리필
+                    "exclude_lower_limit_lte_m29": True,  # 당일등락률 ≤ -29% (하한가) 매수 제외 후 리필
+                    "exclude_atr_ge_11": True,  # ATRr_20 ≥ 11 매수 제외 후 리필
                     "transaction_fee_rate": 0.015,  # 거래 수수료율 (%)
 
                     # 매도 차단 조건: 당일 등락률(전일대비, %)이 임계값 이상이면 매도하지 않음
@@ -85,7 +92,14 @@ class AutoTradingConfigManager:
                     "take_profit_pct": 3.0,    # 익절률 (더 보수적)
                     "stop_loss_pct": 2.0,      # 손절률 (더 보수적)
                     "top_n": 3,                # 매수 종목 수 (더 보수적)
-                    "buy_universe_rank": 15,   # 매수 대상 범위 (더 보수적)
+                    "rank_from": 1,            # 매수 시작 순위
+                    "rank_to": 15,             # 매수 끝 순위 (범위 밖은 리필하지 않음)
+                    "buy_universe_rank": 15,   # 하위호환(=rank_to)
+                    "exclude_bb_gt_1_2": True,  # BB_Position > 1.2 매수 제외 후 다음 순위 리필
+                    "exclude_rf_lgbm_gap_gt_0_22": True,  # RF−LGBM 갭 > 0.22 매수 제외 후 리필
+                    "exclude_upper_limit_gte_29": True,  # 당일등락률 ≥ +29% (상한가) 매수 제외 후 리필
+                    "exclude_lower_limit_lte_m29": True,  # 당일등락률 ≤ -29% (하한가) 매수 제외 후 리필
+                    "exclude_atr_ge_11": True,  # ATRr_20 ≥ 11 매수 제외 후 리필
                     "transaction_fee_rate": 0.015,  # 거래 수수료율 (%)
 
                     # 매도 차단 조건: 당일 등락률(전일대비, %)이 임계값 이상이면 매도하지 않음
@@ -109,9 +123,10 @@ class AutoTradingConfigManager:
         try:
             if self.config_file.exists():
                 with open(self.config_file, 'r', encoding='utf-8') as f:
-                    config = json.load(f)
+                    user_config = json.load(f)
                     # 기본값과 병합 (새로운 설정 추가 시)
-                    return self._merge_config(self.default_config, config)
+                    config = self._merge_config(self.default_config, user_config)
+                    return self._normalize_strategy_params(config, user_config)
             else:
                 # 기본 설정으로 파일 생성
                 self.save_config(self.default_config)
@@ -123,12 +138,67 @@ class AutoTradingConfigManager:
     def save_config(self, config):
         """설정 파일 저장"""
         try:
+            config = self._normalize_strategy_params(config)
             with open(self.config_file, 'w', encoding='utf-8') as f:
                 json.dump(config, f, ensure_ascii=False, indent=2)
             return True
         except Exception as e:
             print(f"설정 저장 실패: {e}")
             return False
+
+    def _normalize_strategy_params(self, config, user_config=None):
+        """rank_from/rank_to와 하위호환 buy_universe_rank 정리"""
+        try:
+            if not isinstance(config, dict):
+                return config
+            sp = config.get('strategy_params')
+            if not isinstance(sp, dict):
+                return config
+
+            user_sp = {}
+            if isinstance(user_config, dict):
+                user_sp = user_config.get('strategy_params') or {}
+                if not isinstance(user_sp, dict):
+                    user_sp = {}
+
+            # 구설정(buy_universe_rank만 있음) → rank_to로 승격
+            if 'rank_to' not in user_sp:
+                if sp.get('buy_universe_rank') is not None:
+                    sp['rank_to'] = sp.get('buy_universe_rank')
+
+            try:
+                rank_from = int(sp.get('rank_from', 1) or 1)
+            except (TypeError, ValueError):
+                rank_from = 1
+            try:
+                rank_to = int(sp.get('rank_to', sp.get('buy_universe_rank', 15)) or 15)
+            except (TypeError, ValueError):
+                rank_to = 15
+
+            if rank_from < 1:
+                rank_from = 1
+            if rank_to < rank_from:
+                rank_to = rank_from
+
+            sp['rank_from'] = rank_from
+            sp['rank_to'] = rank_to
+            sp['buy_universe_rank'] = rank_to  # 하위호환
+
+            if 'exclude_bb_gt_1_2' in sp:
+                sp['exclude_bb_gt_1_2'] = bool(sp.get('exclude_bb_gt_1_2'))
+            if 'exclude_rf_lgbm_gap_gt_0_22' in sp:
+                sp['exclude_rf_lgbm_gap_gt_0_22'] = bool(sp.get('exclude_rf_lgbm_gap_gt_0_22'))
+            if 'exclude_upper_limit_gte_29' in sp:
+                sp['exclude_upper_limit_gte_29'] = bool(sp.get('exclude_upper_limit_gte_29'))
+            if 'exclude_lower_limit_lte_m29' in sp:
+                sp['exclude_lower_limit_lte_m29'] = bool(sp.get('exclude_lower_limit_lte_m29'))
+            if 'exclude_atr_ge_11' in sp:
+                sp['exclude_atr_ge_11'] = bool(sp.get('exclude_atr_ge_11'))
+
+            config['strategy_params'] = sp
+            return config
+        except Exception:
+            return config
     
     def _merge_config(self, default, user):
         """기본 설정과 사용자 설정 병합"""
@@ -288,6 +358,11 @@ class AutoTradingConfigManager:
                     'take_profit_pct': '익절률',
                     'stop_loss_pct': '손절률',
                     'sell_block_daily_change_pct': '당일등락률 매도차단(%)',
+                    'exclude_bb_gt_1_2': 'BB>1.2 매수제외',
+                    'exclude_rf_lgbm_gap_gt_0_22': 'RF−LGBM갭 매수제외',
+                    'exclude_upper_limit_gte_29': '상한가(+29%) 매수제외',
+                    'exclude_lower_limit_lte_m29': '하한가(-29%) 매수제외',
+                    'exclude_atr_ge_11': 'ATRr20≥11 매수제외',
                     'max_hold_period': '최대보유기간',
                     'investment_amount': '투자금액',
                     'max_stocks': '최대종목수',

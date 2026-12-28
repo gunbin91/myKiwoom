@@ -2940,7 +2940,14 @@ def get_analysis_result():
             buy_candidates = engine.analyzer.get_top_stocks(
                 analysis_result,
                 top_n=strategy_params.get('top_n', 5),
+                rank_from=strategy_params.get('rank_from', 1),
+                rank_to=strategy_params.get('rank_to', strategy_params.get('buy_universe_rank', 20)),
                 buy_universe_rank=strategy_params.get('buy_universe_rank', 20),
+                exclude_bb_gt_1_2=strategy_params.get('exclude_bb_gt_1_2', True),
+                exclude_rf_lgbm_gap_gt_0_22=strategy_params.get('exclude_rf_lgbm_gap_gt_0_22', True),
+                exclude_upper_limit_gte_29=strategy_params.get('exclude_upper_limit_gte_29', True),
+                exclude_lower_limit_lte_m29=strategy_params.get('exclude_lower_limit_lte_m29', True),
+                exclude_atr_ge_11=strategy_params.get('exclude_atr_ge_11', True),
                 include_sell_candidates=clean_sell_candidates,  # A 프리픽스 제거된 매도 예정 종목을 매수 대상에 포함
                 server_type=server_type
             )

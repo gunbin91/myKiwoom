@@ -230,7 +230,7 @@
           </div>
 
           <div class="row">
-            <div class="col-6">
+            <div class="col-4">
               <div class="mb-3">
                 <label for="top-n" class="form-label">매수 종목 수</label>
                 <input
@@ -242,19 +242,106 @@
                 />
               </div>
             </div>
-            <div class="col-6">
+            <div class="col-4">
               <div class="mb-3">
-                <label for="buy-universe-rank" class="form-label"
-                  >매수 대상 범위</label
-                >
+                <label for="rank-from" class="form-label">매수 시작 순위</label>
                 <input
                   type="number"
                   class="form-control"
-                  id="buy-universe-rank"
+                  id="rank-from"
+                  min="1"
+                  value="1"
+                />
+              </div>
+            </div>
+            <div class="col-4">
+              <div class="mb-3">
+                <label for="rank-to" class="form-label">매수 끝 순위</label>
+                <input
+                  type="number"
+                  class="form-control"
+                  id="rank-to"
                   min="1"
                   value="20"
                 />
+                <div class="form-text">1~15면 상위 15위. 범위 밖은 채우지 않습니다.</div>
               </div>
+            </div>
+          </div>
+
+          <div class="mb-3 buy-exclude-subsection">
+            <h6 class="mb-2">
+              <i class="fas fa-filter me-2"></i>매수 제외 조건
+            </h6>
+            <div class="form-check">
+              <input
+                class="form-check-input"
+                type="checkbox"
+                id="exclude-bb-gt-12"
+                checked
+              />
+              <label class="form-check-label" for="exclude-bb-gt-12">
+                BB_Position &gt; 1.2 제외
+              </label>
+            </div>
+            <div class="form-text">
+              볼린저 과확장 종목은 매수하지 않고 다음 순위로 리필합니다.
+            </div>
+            <div class="form-check mt-3">
+              <input
+                class="form-check-input"
+                type="checkbox"
+                id="exclude-rf-lgbm-gap"
+                checked
+              />
+              <label class="form-check-label" for="exclude-rf-lgbm-gap">
+                RF−LGBM 갭 &gt; 0.22 제외
+              </label>
+            </div>
+            <div class="form-text">
+              RF만 과열로 밀어 올리는 자리는 매수하지 않고 다음 순위로 리필합니다.
+            </div>
+            <div class="form-check mt-3">
+              <input
+                class="form-check-input"
+                type="checkbox"
+                id="exclude-upper-limit-gte-29"
+                checked
+              />
+              <label class="form-check-label" for="exclude-upper-limit-gte-29">
+                상한가(+29% 이상) 제외
+              </label>
+            </div>
+            <div class="form-text">
+              분석결과 전날종가 대비 등락률이 +29% 이상인 종목은 매수하지 않고 다음 순위로 리필합니다.
+            </div>
+            <div class="form-check mt-3">
+              <input
+                class="form-check-input"
+                type="checkbox"
+                id="exclude-lower-limit-lte-m29"
+                checked
+              />
+              <label class="form-check-label" for="exclude-lower-limit-lte-m29">
+                하한가(-29% 이하) 제외
+              </label>
+            </div>
+            <div class="form-text">
+              분석결과 전날종가 대비 등락률이 -29% 이하인 종목은 매수하지 않고 다음 순위로 리필합니다.
+            </div>
+            <div class="form-check mt-3">
+              <input
+                class="form-check-input"
+                type="checkbox"
+                id="exclude-atr-ge-11"
+                checked
+              />
+              <label class="form-check-label" for="exclude-atr-ge-11">
+                ATRr_20 ≥ 11 제외
+              </label>
+            </div>
+            <div class="form-text mb-0">
+              20일 ATR 비율(%)이 11 이상인 고변동 종목은 매수하지 않고 다음 순위로 리필합니다.
             </div>
           </div>
 
@@ -631,6 +718,26 @@
                 <p class="mb-1">
                   <strong>매수 범위:</strong>
                   <span id="strategy-universe">-</span>
+                </p>
+                <p class="mb-1">
+                  <strong>BB&gt;1.2 제외:</strong>
+                  <span id="strategy-exclude-bb">-</span>
+                </p>
+                <p class="mb-1">
+                  <strong>RF−LGBM갭 제외:</strong>
+                  <span id="strategy-exclude-gap">-</span>
+                </p>
+                <p class="mb-1">
+                  <strong>상한가(+29%) 제외:</strong>
+                  <span id="strategy-exclude-upper">-</span>
+                </p>
+                <p class="mb-1">
+                  <strong>하한가(-29%) 제외:</strong>
+                  <span id="strategy-exclude-lower">-</span>
+                </p>
+                <p class="mb-1">
+                  <strong>ATRr20≥11 제외:</strong>
+                  <span id="strategy-exclude-atr">-</span>
                 </p>
                 <p class="mb-1">
                   <strong>수수료율:</strong>
@@ -1136,8 +1243,24 @@
             config.strategy_params?.stop_loss_pct || 3.0;
           document.getElementById("top-n").value =
             config.strategy_params?.top_n || 5;
-          document.getElementById("buy-universe-rank").value =
-            config.strategy_params?.buy_universe_rank || 20;
+          const rankFrom =
+            config.strategy_params?.rank_from ?? 1;
+          const rankTo =
+            config.strategy_params?.rank_to ??
+            config.strategy_params?.buy_universe_rank ??
+            20;
+          document.getElementById("rank-from").value = rankFrom;
+          document.getElementById("rank-to").value = rankTo;
+          document.getElementById("exclude-bb-gt-12").checked =
+            config.strategy_params?.exclude_bb_gt_1_2 !== false;
+          document.getElementById("exclude-rf-lgbm-gap").checked =
+            config.strategy_params?.exclude_rf_lgbm_gap_gt_0_22 !== false;
+          document.getElementById("exclude-upper-limit-gte-29").checked =
+            config.strategy_params?.exclude_upper_limit_gte_29 !== false;
+          document.getElementById("exclude-lower-limit-lte-m29").checked =
+            config.strategy_params?.exclude_lower_limit_lte_m29 !== false;
+          document.getElementById("exclude-atr-ge-11").checked =
+            config.strategy_params?.exclude_atr_ge_11 !== false;
           document.getElementById("transaction-fee-rate").value =
             config.strategy_params?.transaction_fee_rate || 0.015;
 
@@ -1181,6 +1304,13 @@
         return;
       }
 
+      const rankFromVal = parseInt(document.getElementById("rank-from").value, 10) || 1;
+      const rankToVal = parseInt(document.getElementById("rank-to").value, 10) || 20;
+      if (rankFromVal < 1 || rankToVal < rankFromVal) {
+        showAlert("매수 순위 범위가 올바르지 않습니다. (시작 ≤ 끝, 시작 ≥ 1)", "danger");
+        return;
+      }
+
       const config = {
         auto_trading_enabled: document.getElementById("auto-trading-enabled")
           .checked,
@@ -1203,8 +1333,23 @@
           stop_loss_pct:
             parseFloat(document.getElementById("stop-loss-pct").value) || 3.0,
           top_n: parseInt(document.getElementById("top-n").value) || 5,
+          rank_from: parseInt(document.getElementById("rank-from").value) || 1,
+          rank_to: parseInt(document.getElementById("rank-to").value) || 20,
           buy_universe_rank:
-            parseInt(document.getElementById("buy-universe-rank").value) || 20,
+            parseInt(document.getElementById("rank-to").value) || 20,
+          exclude_bb_gt_1_2: document.getElementById("exclude-bb-gt-12")
+            .checked,
+          exclude_rf_lgbm_gap_gt_0_22: document.getElementById(
+            "exclude-rf-lgbm-gap"
+          ).checked,
+          exclude_upper_limit_gte_29: document.getElementById(
+            "exclude-upper-limit-gte-29"
+          ).checked,
+          exclude_lower_limit_lte_m29: document.getElementById(
+            "exclude-lower-limit-lte-m29"
+          ).checked,
+          exclude_atr_ge_11: document.getElementById("exclude-atr-ge-11")
+            .checked,
           transaction_fee_rate:
             parseFloat(document.getElementById("transaction-fee-rate").value) || 0.015,
 
@@ -1717,12 +1862,22 @@
           `);
         }
 
-        // 4) 제외 후보(held_stock만 표기)
-        const excludedHeld = (excludedCandidates || []).filter((x) => (x?.reason || "") === "held_stock");
-        if (excludedHeld.length) {
+        // 4) 제외 후보(보유/BB/갭 등 매수 스킵 사유)
+        const buySkipReasons = new Set([
+          "held_stock",
+          "bb_gt_1_2",
+          "rf_lgbm_gap_gt_0_22",
+          "upper_limit_gte_29",
+          "lower_limit_lte_m29",
+          "atr_ge_11",
+        ]);
+        const excludedBuySkip = (excludedCandidates || []).filter((x) =>
+          buySkipReasons.has(x?.reason || "")
+        );
+        if (excludedBuySkip.length) {
           const limit = 200;
           // 최종순위 기준으로 정렬해서 표시(과거 실행상세도 UI에서 정렬 효과)
-          const sorted = [...excludedHeld].sort((a, b) => {
+          const sorted = [...excludedBuySkip].sort((a, b) => {
             const ra = Number(a?.최종순위 ?? 999999);
             const rb = Number(b?.최종순위 ?? 999999);
             if (!Number.isFinite(ra) && !Number.isFinite(rb)) return 0;
@@ -1751,7 +1906,7 @@
           `}).join("");
 
           htmlParts.push(`
-            <div class="execution-section-title"><i class="fas fa-filter"></i>제외된 후보(held_stock) (${excludedHeld.length}건)</div>
+            <div class="execution-section-title"><i class="fas fa-filter"></i>제외된 후보(매수스킵) (${excludedBuySkip.length}건)</div>
             <div class="table-responsive">
               <table class="table table-sm table-hover">
                 <thead>
@@ -1762,7 +1917,7 @@
                 <tbody>${rows}</tbody>
               </table>
             </div>
-            ${excludedHeld.length > limit ? `<div class="text-muted">※ 표시 제한: ${limit}건까지만 보여줍니다.</div>` : ""}
+            ${excludedBuySkip.length > limit ? `<div class="text-muted">※ 표시 제한: ${limit}건까지만 보여줍니다.</div>` : ""}
           `);
         }
 
@@ -2113,8 +2268,20 @@
     const strategy = data.strategy_params || {};
     document.getElementById("strategy-top-n").textContent =
       strategy.top_n || "-";
+    const rf = strategy.rank_from ?? 1;
+    const rt = strategy.rank_to ?? strategy.buy_universe_rank;
     document.getElementById("strategy-universe").textContent =
-      strategy.buy_universe_rank || "-";
+      rt != null ? `${rf}~${rt}` : "-";
+    document.getElementById("strategy-exclude-bb").textContent =
+      strategy.exclude_bb_gt_1_2 === false ? "OFF" : "ON";
+    document.getElementById("strategy-exclude-gap").textContent =
+      strategy.exclude_rf_lgbm_gap_gt_0_22 === false ? "OFF" : "ON";
+    document.getElementById("strategy-exclude-upper").textContent =
+      strategy.exclude_upper_limit_gte_29 === false ? "OFF" : "ON";
+    document.getElementById("strategy-exclude-lower").textContent =
+      strategy.exclude_lower_limit_lte_m29 === false ? "OFF" : "ON";
+    document.getElementById("strategy-exclude-atr").textContent =
+      strategy.exclude_atr_ge_11 === false ? "OFF" : "ON";
     document.getElementById("strategy-fee-rate").textContent =
       strategy.transaction_fee_rate ? `${strategy.transaction_fee_rate}%` : "-";
     document.getElementById("strategy-reserve").textContent =

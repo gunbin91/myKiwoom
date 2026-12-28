@@ -342,6 +342,17 @@ body {
   color: #6c757d !important;
 }
 
+/* 매수 제외 조건: 본문 카드와 동일 대비 (bg-light 박스 금지) */
+.buy-exclude-subsection .form-check-label {
+  color: inherit;
+  font-weight: 500;
+}
+
+.buy-exclude-subsection .form-text {
+  margin-top: 0.25rem;
+  margin-left: 1.5rem;
+}
+
 .intraday-forbidden-code {
   font-size: 0.85em;
   color: #842029;

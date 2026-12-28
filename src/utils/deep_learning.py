@@ -346,7 +346,14 @@ class DeepLearningAnalyzer:
         self,
         analysis_result,
         top_n=5,
-        buy_universe_rank=20,
+        buy_universe_rank=None,
+        rank_from=1,
+        rank_to=None,
+        exclude_bb_gt_1_2=True,
+        exclude_rf_lgbm_gap_gt_0_22=True,
+        exclude_upper_limit_gte_29=True,
+        exclude_lower_limit_lte_m29=True,
+        exclude_atr_ge_11=True,
         include_sell_candidates=None,
         sell_results=None,
         server_type=None,
@@ -359,13 +366,42 @@ class DeepLearningAnalyzer:
         Args:
             analysis_result: 분석 결과
             top_n: 매수할 종목 수
-            buy_universe_rank: 매수 대상 범위
+            buy_universe_rank: (하위호환) 매수 끝 순위. rank_to 미지정 시 사용
+            rank_from: 매수 시작 순위 (1-based)
+            rank_to: 매수 끝 순위. 범위 밖은 리필하지 않음
+            exclude_bb_gt_1_2: BB_Position > 1.2 이면 스킵 후 다음 순위 리필
+            exclude_rf_lgbm_gap_gt_0_22: (RF−LGBM) > 0.22 이면 스킵 후 다음 순위 리필
+            exclude_upper_limit_gte_29: 당일등락률 ≥ +29% (상한가) 이면 스킵 후 다음 순위 리필
+            exclude_lower_limit_lte_m29: 당일등락률 ≤ -29% (하한가) 이면 스킵 후 다음 순위 리필
+            exclude_atr_ge_11: ATRr_20 ≥ 11 이면 스킵 후 다음 순위 리필
             include_sell_candidates: 매도 예정 종목 코드 리스트 (팝업에서 상위 매수고려대상에 추가)
             sell_results: 매도 주문 실행 결과 (성공한 종목만 보유종목에서 제거)
             
         Returns:
             list: 매수 대상 종목 리스트
         """
+        # 순위 범위 정규화 (구설정 buy_universe_rank = 1~N)
+        try:
+            rank_from = int(rank_from) if rank_from is not None else 1
+        except (TypeError, ValueError):
+            rank_from = 1
+        if rank_to is None:
+            rank_to = buy_universe_rank if buy_universe_rank is not None else 15
+        try:
+            rank_to = int(rank_to) if rank_to is not None else 15
+        except (TypeError, ValueError):
+            rank_to = 15
+        if rank_from < 1:
+            rank_from = 1
+        if rank_to < rank_from:
+            rank_to = rank_from
+        buy_universe_rank = rank_to  # meta/하위호환
+        exclude_bb_gt_1_2 = bool(exclude_bb_gt_1_2)
+        exclude_rf_lgbm_gap_gt_0_22 = bool(exclude_rf_lgbm_gap_gt_0_22)
+        exclude_upper_limit_gte_29 = bool(exclude_upper_limit_gte_29)
+        exclude_lower_limit_lte_m29 = bool(exclude_lower_limit_lte_m29)
+        exclude_atr_ge_11 = bool(exclude_atr_ge_11)
+
         if not analysis_result.get('success'):
             return [] if not return_meta else {
                 "selected": [],
@@ -494,11 +530,12 @@ class DeepLearningAnalyzer:
 
             # rank 파싱 실패 방어
             try:
-                rank_series = pd.to_numeric(working_df['최종순위'], errors='coerce')
+                working_df = working_df.copy()
+                working_df['__rank'] = pd.to_numeric(working_df['최종순위'], errors='coerce')
             except Exception:
-                rank_series = None
+                working_df['__rank'] = np.nan
 
-            if rank_series is None:
+            if working_df['__rank'].isna().all():
                 if not return_meta:
                     return []
                 return {
@@ -508,7 +545,8 @@ class DeepLearningAnalyzer:
                     "meta": {},
                 }
 
-            in_universe_mask = rank_series <= float(buy_universe_rank)
+            working_df = working_df.sort_values('__rank', ascending=True, kind='mergesort')
+            in_universe_mask = (working_df['__rank'] >= float(rank_from)) & (working_df['__rank'] <= float(rank_to))
             universe_df = working_df[in_universe_mask].copy()
             out_universe_df = working_df[~in_universe_mask].copy()
 
@@ -516,18 +554,87 @@ class DeepLearningAnalyzer:
             for sc in out_universe_df['__norm_code'].astype(str).tolist()[:max(0, int(excluded_limit) // 4)]:
                 excluded_reason_map.setdefault(_norm_code(sc), "rank_out_of_universe")
 
-            top_stocks = universe_df.head(int(top_n))
+            # BB / RF−LGBM 갭 / 상·하한가 / ATR 제외 후 top_n까지 다음 순위 리필 (백테와 동일)
+            if exclude_bb_gt_1_2 and 'BB_Position' not in universe_df.columns:
+                log_warning("⚠️ BB_Position 컬럼이 분석 결과에 없어 BB>1.2 제외를 건너뜁니다. (분석 서버 재실행 필요)")
+            if exclude_atr_ge_11 and 'ATRr_20' not in universe_df.columns:
+                log_warning("⚠️ ATRr_20 컬럼이 분석 결과에 없어 ATRr20≥11 제외를 건너뜁니다. (분석 서버 재실행 필요)")
+            need_daily_change = exclude_upper_limit_gte_29 or exclude_lower_limit_lte_m29
+            has_price_cols = ('현재가' in universe_df.columns) and ('전날종가' in universe_df.columns)
+            if need_daily_change and not has_price_cols:
+                log_warning("⚠️ 현재가/전날종가 컬럼이 분석 결과에 없어 상·하한가 제외를 건너뜁니다. (분석 서버 재실행 필요)")
 
-            # universe 안이지만 top_n 밖(=not_in_top_n)도 비교적 적으므로 기록
-            if len(universe_df) > int(top_n):
-                tail_df = universe_df.iloc[int(top_n):].copy()
-                for sc in tail_df['__norm_code'].astype(str).tolist()[:max(0, int(excluded_limit) // 2)]:
-                    excluded_reason_map.setdefault(_norm_code(sc), "not_in_top_n")
+            def _daily_change_pct_from_row(row_obj):
+                """분석결과 현재가/전날종가로 당일 등락률(%) 계산. 불가 시 None."""
+                try:
+                    cur = row_obj.get('현재가') if hasattr(row_obj, 'get') else row_obj['현재가']
+                    prev = row_obj.get('전날종가') if hasattr(row_obj, 'get') else row_obj['전날종가']
+                    if pd.isna(cur) or pd.isna(prev):
+                        return None
+                    cur_f = float(cur)
+                    prev_f = float(prev)
+                    if prev_f <= 0:
+                        return None
+                    return (cur_f / prev_f - 1.0) * 100.0
+                except (TypeError, ValueError, KeyError):
+                    return None
 
-            selected_records = top_stocks.to_dict('records')
-            # 내부 컬럼 제거
-            for r in selected_records:
-                r.pop("__norm_code", None)
+            selected_codes = []
+            selected_records = []
+            for _, row in universe_df.iterrows():
+                if len(selected_records) >= int(top_n):
+                    break
+                sc = _norm_code(row.get('__norm_code') or row.get('종목코드', ''))
+                if exclude_bb_gt_1_2 and 'BB_Position' in row.index:
+                    try:
+                        _bb = row.get('BB_Position')
+                        if pd.notna(_bb) and float(_bb) > 1.2:
+                            excluded_reason_map.setdefault(sc, "bb_gt_1_2")
+                            continue
+                    except (TypeError, ValueError):
+                        pass
+                if exclude_rf_lgbm_gap_gt_0_22 and ('ml_pred_proba' in row.index) and ('lgbm_pred_proba' in row.index):
+                    try:
+                        _ml = row.get('ml_pred_proba')
+                        _lg = row.get('lgbm_pred_proba')
+                        if pd.notna(_ml) and pd.notna(_lg) and (float(_ml) - float(_lg)) > 0.22:
+                            excluded_reason_map.setdefault(sc, "rf_lgbm_gap_gt_0_22")
+                            continue
+                    except (TypeError, ValueError):
+                        pass
+                if need_daily_change and has_price_cols:
+                    daily_pct = _daily_change_pct_from_row(row)
+                    if daily_pct is not None:
+                        if exclude_upper_limit_gte_29 and daily_pct >= 29.0:
+                            excluded_reason_map.setdefault(sc, "upper_limit_gte_29")
+                            continue
+                        if exclude_lower_limit_lte_m29 and daily_pct <= -29.0:
+                            excluded_reason_map.setdefault(sc, "lower_limit_lte_m29")
+                            continue
+                if exclude_atr_ge_11 and 'ATRr_20' in row.index:
+                    try:
+                        _atr = row.get('ATRr_20')
+                        if pd.notna(_atr) and float(_atr) >= 11.0:
+                            excluded_reason_map.setdefault(sc, "atr_ge_11")
+                            continue
+                    except (TypeError, ValueError):
+                        pass
+                rec = row.to_dict()
+                rec.pop("__norm_code", None)
+                rec.pop("__rank", None)
+                selected_codes.append(sc)
+                selected_records.append(rec)
+
+            # universe 안이지만 미선택(not_in_top_n / 필터 스킵 외) 기록
+            selected_set = set(selected_codes)
+            for _, row in universe_df.iterrows():
+                sc = _norm_code(row.get('__norm_code') or row.get('종목코드', ''))
+                if sc in selected_set:
+                    continue
+                if sc in excluded_reason_map:
+                    continue
+                excluded_reason_map.setdefault(sc, "not_in_top_n")
+
             if not return_meta:
                 return selected_records
 
@@ -549,6 +656,7 @@ class DeepLearningAnalyzer:
                 reason_counts[reason] = reason_counts.get(reason, 0) + 1
                 row = (by_code.get(sc, {}) or {}).copy()
                 row.pop("__norm_code", None)
+                row.pop("__rank", None)
 
                 # ✅ “분석 서버에서 받아온 원본 row”를 최대한 그대로 보여주기 위해, row 전체 + reason을 붙인다.
                 # row를 못 찾는 경우에도 최소한 코드/사유는 남긴다.
@@ -562,7 +670,14 @@ class DeepLearningAnalyzer:
 
             meta = {
                 "top_n": int(top_n),
+                "rank_from": int(rank_from),
+                "rank_to": int(rank_to),
                 "buy_universe_rank": int(buy_universe_rank),
+                "exclude_bb_gt_1_2": bool(exclude_bb_gt_1_2),
+                "exclude_rf_lgbm_gap_gt_0_22": bool(exclude_rf_lgbm_gap_gt_0_22),
+                "exclude_upper_limit_gte_29": bool(exclude_upper_limit_gte_29),
+                "exclude_lower_limit_lte_m29": bool(exclude_lower_limit_lte_m29),
+                "exclude_atr_ge_11": bool(exclude_atr_ge_11),
                 "total_input": int(len(result_df)),
                 "total_after_filters": int(len(working_df)),
                 "total_universe": int(len(universe_df)),

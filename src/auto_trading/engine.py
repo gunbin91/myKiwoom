@@ -109,7 +109,14 @@ class AutoTradingEngine:
         strategy_params = config.get('strategy_params', {})
         _trace("config:loaded", data={
             "top_n": strategy_params.get("top_n"),
+            "rank_from": strategy_params.get("rank_from"),
+            "rank_to": strategy_params.get("rank_to"),
             "buy_universe_rank": strategy_params.get("buy_universe_rank"),
+            "exclude_bb_gt_1_2": strategy_params.get("exclude_bb_gt_1_2"),
+            "exclude_rf_lgbm_gap_gt_0_22": strategy_params.get("exclude_rf_lgbm_gap_gt_0_22"),
+            "exclude_upper_limit_gte_29": strategy_params.get("exclude_upper_limit_gte_29"),
+            "exclude_lower_limit_lte_m29": strategy_params.get("exclude_lower_limit_lte_m29"),
+            "exclude_atr_ge_11": strategy_params.get("exclude_atr_ge_11"),
             "buy_order_method": strategy_params.get("buy_order_method"),
         })
 
@@ -131,7 +138,14 @@ class AutoTradingEngine:
             pass
         analysis_meta.update({
             "top_n": strategy_params.get("top_n"),
+            "rank_from": strategy_params.get("rank_from"),
+            "rank_to": strategy_params.get("rank_to"),
             "buy_universe_rank": strategy_params.get("buy_universe_rank"),
+            "exclude_bb_gt_1_2": strategy_params.get("exclude_bb_gt_1_2"),
+            "exclude_rf_lgbm_gap_gt_0_22": strategy_params.get("exclude_rf_lgbm_gap_gt_0_22"),
+            "exclude_upper_limit_gte_29": strategy_params.get("exclude_upper_limit_gte_29"),
+            "exclude_lower_limit_lte_m29": strategy_params.get("exclude_lower_limit_lte_m29"),
+            "exclude_atr_ge_11": strategy_params.get("exclude_atr_ge_11"),
         })
 
         # 분석서버 원본 Top 40 스냅샷(사용자 확인용)
@@ -450,7 +464,14 @@ class AutoTradingEngine:
             pick = self.analyzer.get_top_stocks(
                 analysis_result,
                 top_n=strategy_params.get('top_n', 5),
+                rank_from=strategy_params.get('rank_from', 1),
+                rank_to=strategy_params.get('rank_to', strategy_params.get('buy_universe_rank', 20)),
                 buy_universe_rank=strategy_params.get('buy_universe_rank', 20),
+                exclude_bb_gt_1_2=strategy_params.get('exclude_bb_gt_1_2', True),
+                exclude_rf_lgbm_gap_gt_0_22=strategy_params.get('exclude_rf_lgbm_gap_gt_0_22', True),
+                exclude_upper_limit_gte_29=strategy_params.get('exclude_upper_limit_gte_29', True),
+                exclude_lower_limit_lte_m29=strategy_params.get('exclude_lower_limit_lte_m29', True),
+                exclude_atr_ge_11=strategy_params.get('exclude_atr_ge_11', True),
                 include_sell_candidates=include_sell_candidates,
                 sell_results=sell_results,  # 매도 주문 결과 전달
                 server_type=self.server_type,
@@ -1935,7 +1956,14 @@ class AutoTradingEngine:
                     "analysis_date": (analysis_result or {}).get("data", {}).get("analysis_date"),
                     "total_stocks": (analysis_result or {}).get("data", {}).get("total_stocks"),
                     "top_n": strategy_params.get("top_n"),
+                    "rank_from": strategy_params.get("rank_from"),
+                    "rank_to": strategy_params.get("rank_to"),
                     "buy_universe_rank": strategy_params.get("buy_universe_rank"),
+                    "exclude_bb_gt_1_2": strategy_params.get("exclude_bb_gt_1_2"),
+                    "exclude_rf_lgbm_gap_gt_0_22": strategy_params.get("exclude_rf_lgbm_gap_gt_0_22"),
+                    "exclude_upper_limit_gte_29": strategy_params.get("exclude_upper_limit_gte_29"),
+                    "exclude_lower_limit_lte_m29": strategy_params.get("exclude_lower_limit_lte_m29"),
+                    "exclude_atr_ge_11": strategy_params.get("exclude_atr_ge_11"),
                 },
                 analysis_top60=analysis_top60,
                 excluded_candidates=trading_results.get("excluded_candidates"),
