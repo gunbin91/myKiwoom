@@ -24,6 +24,7 @@ from src.api.quote import KiwoomQuote
 from src.api.order import KiwoomOrder
 from src.utils import get_current_auto_trading_logger
 from src.utils.order_history_manager import OrderHistoryManager
+from src.utils.excluded_stocks import get_excluded_stock_codes
 
 
 class AutoTradingEngine:
@@ -262,6 +263,8 @@ class AutoTradingEngine:
             "selected": len(buy_selected),
             "excluded_total": (excluded_summary or {}).get("total_excluded"),
             "excluded_reasons": (excluded_summary or {}).get("reason_counts", {}),
+            "user_excluded_stocks": (buy_candidate_meta or {}).get("user_excluded_stocks", []),
+            **({"error": buy_candidate_meta.get("error")} if (buy_candidate_meta or {}).get("error") else {}),
         })
         
         # 6. 매수 실행
@@ -461,6 +464,11 @@ class AutoTradingEngine:
                 include_sell_candidates = [candidate['종목코드'] for candidate in sell_candidates]
                 self._get_logger().info(f"📋 매도된 종목 {len(include_sell_candidates)}개를 매수 대상에 포함합니다.")
             
+            # 사용자 지정 제외 종목 (읽기 실패 시 예외로 매수 후보 선정 중단)
+            user_excluded_stocks = get_excluded_stock_codes(self.server_type)
+            if user_excluded_stocks:
+                self._get_logger().info(f"🚫 사용자 지정 매수 제외 종목 {len(user_excluded_stocks)}개 적용: {', '.join(user_excluded_stocks)}")
+
             pick = self.analyzer.get_top_stocks(
                 analysis_result,
                 top_n=strategy_params.get('top_n', 5),
@@ -472,6 +480,7 @@ class AutoTradingEngine:
                 exclude_upper_limit_gte_29=strategy_params.get('exclude_upper_limit_gte_29', True),
                 exclude_lower_limit_lte_m29=strategy_params.get('exclude_lower_limit_lte_m29', True),
                 exclude_atr_ge_11=strategy_params.get('exclude_atr_ge_11', True),
+                user_excluded_stocks=user_excluded_stocks,
                 include_sell_candidates=include_sell_candidates,
                 sell_results=sell_results,  # 매도 주문 결과 전달
                 server_type=self.server_type,

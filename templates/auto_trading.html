@@ -511,6 +511,10 @@
           <button type="button" class="btn btn-info" id="test-analysis-btn">
             <i class="fas fa-search me-1"></i>수동 실행(분석 결과 확인)
           </button>
+          <button type="button" class="btn btn-outline-danger" id="excluded-stocks-btn">
+            <i class="fas fa-ban me-1"></i>매수 제외 종목 관리
+            <span class="badge bg-secondary ms-2" id="excluded-stocks-badge">-</span>
+          </button>
         </div>
 
         <hr />
@@ -585,6 +589,64 @@
         </div>
       </div>
       <div class="modal-footer border-0 p-4">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">닫기</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 매수 제외 종목 관리 모달 -->
+<div class="modal fade" id="excludedStocksModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+    <div class="modal-content border-0 shadow-lg">
+      <div class="modal-header bg-danger text-white border-0">
+        <h5 class="modal-title">
+          <i class="fas fa-ban me-2"></i>매수 제외 종목 관리
+        </h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-4">
+        <form id="excluded-stock-form" autocomplete="off">
+          <div class="row g-2 align-items-end">
+            <div class="col-sm-4">
+              <label for="excluded-stock-code" class="form-label">종목코드</label>
+              <input type="text" class="form-control" id="excluded-stock-code" placeholder="예: 005930" maxlength="7" />
+            </div>
+            <div class="col-sm-5">
+              <label for="excluded-stock-name" class="form-label">종목명</label>
+              <input type="text" class="form-control" id="excluded-stock-name" placeholder="자동 조회됩니다" maxlength="40" />
+            </div>
+            <div class="col-sm-3 d-grid">
+              <button type="submit" class="btn btn-danger" id="excluded-stock-add-btn">
+                <i class="fas fa-plus me-1"></i>추가
+              </button>
+            </div>
+          </div>
+          <div class="form-text mt-2" id="excluded-stock-hint">
+            종목코드를 입력하면 종목명을 자동으로 조회합니다. 등록한 종목은 매수하지 않고 다음 순위 종목으로 채웁니다.
+          </div>
+        </form>
+        <div class="alert d-none py-2 mt-3 mb-0" id="excluded-stock-message" role="status"></div>
+        <hr />
+        <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+          <strong>제외 종목 <span id="excluded-stocks-count">0</span>개</strong>
+          <input type="search" class="form-control form-control-sm d-none" id="excluded-stocks-filter" placeholder="종목코드/종목명 검색" style="max-width: 220px;" />
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead>
+              <tr>
+                <th>종목코드</th>
+                <th>종목명</th>
+                <th>추가일</th>
+                <th class="text-end">삭제</th>
+              </tr>
+            </thead>
+            <tbody id="excluded-stocks-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer border-0 p-4 pt-0">
         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">닫기</button>
       </div>
     </div>
@@ -1532,12 +1594,12 @@
           return new Intl.NumberFormat("ko-KR").format(n);
         };
 
-        // 분석 원본데이터 기준: 시가총액은 '억' 단위로 내려옴 → 소숫점 제거 후 '억' 표기
+        // 분석 원본데이터 기준: 시가총액은 '원' 단위로 내려옴 → '억' 단위 변환 후 소숫점 제거
         const formatMarketCapEok = (val) => {
           if (val === null || val === undefined || val === "" || Number.isNaN(Number(val))) return "-";
           const n = Number(val);
           if (!Number.isFinite(n)) return "-";
-          return new Intl.NumberFormat("ko-KR").format(Math.floor(n)) + "억";
+          return new Intl.NumberFormat("ko-KR").format(Math.floor(n / 100000000)) + "억";
         };
 
         const escapeHtml = (unsafe) => {
@@ -1689,17 +1751,19 @@
                 <td>${x?.lgbm_pred_proba != null ? (Number(x.lgbm_pred_proba) * 100).toFixed(1) + "%" : "-"}</td>
                 <td>${x?.catboost_pred_proba != null ? (Number(x.catboost_pred_proba) * 100).toFixed(1) + "%" : "-"}</td>
                 <td>${x?.final_score != null ? (Number(x.final_score)).toFixed(2) : "-"}</td>
+                <td>${renderExcludedStockToggle(x?.종목코드, x?.종목명)}</td>
               </tr>
             `;
           }).join("");
 
           htmlParts.push(`
             <div class="execution-section-title"><i class="fas fa-list-ol"></i>분석서버 원본 Top 40</div>
+            <div class="alert d-none py-2 mb-2" id="excluded-stock-detail-message" role="status"></div>
             <div class="table-responsive">
               <table class="table table-sm table-hover">
                 <thead>
                   <tr>
-                    <th>최종순위</th><th>종목명</th><th>종목코드</th><th>시가총액(억)</th><th>RF상승확률</th><th>LGBM상승확률</th><th>CatBoost상승확률</th><th>최종점수</th>
+                    <th>최종순위</th><th>종목명</th><th>종목코드</th><th>시가총액(억)</th><th>RF상승확률</th><th>LGBM상승확률</th><th>CatBoost상승확률</th><th>최종점수</th><th>매수 제외</th>
                   </tr>
                 </thead>
                 <tbody>${rows}</tbody>
@@ -1752,6 +1816,7 @@
           "upper_limit_gte_29",
           "lower_limit_lte_m29",
           "atr_ge_11",
+          "user_excluded",
         ]);
         const excludedBuySkip = (excludedCandidates || []).filter((x) =>
           buySkipReasons.has(x?.reason || "")
@@ -1783,7 +1848,7 @@
               <td>${x.lgbm_pred_proba != null ? (Number(x.lgbm_pred_proba) * 100).toFixed(1) + "%" : "-"}</td>
               <td>${x.catboost_pred_proba != null ? (Number(x.catboost_pred_proba) * 100).toFixed(1) + "%" : "-"}</td>
               <td>${x.final_score != null ? (Number(x.final_score)).toFixed(2) : "-"}</td>
-              <td><span class="badge bg-secondary">${escapeHtml(x.reason || "-")}</span></td>
+              <td><span class="badge bg-secondary">${escapeHtml(x.reason === "user_excluded" ? "사용자 제외 종목" : (x.reason || "-"))}</span></td>
             </tr>
           `}).join("");
 
@@ -1840,6 +1905,7 @@
         `);
 
         container.innerHTML = htmlParts.join("\n");
+        loadExcludedStocks().catch(() => {});
       })
       .catch((e) => {
         container.innerHTML = `<div class="alert alert-danger">상세 정보를 불러오지 못했습니다: ${e.message}</div>`;
@@ -2179,11 +2245,11 @@
     const topStocksTbody = document.getElementById("top-stocks-tbody");
     topStocksTbody.innerHTML = "";
 
-    // 분석 원본데이터 기준: 시가총액은 '억' 단위 → 소숫점 제거 후 '억' 표기
+    // 분석 원본데이터 기준: 시가총액은 '원' 단위 → '억' 단위 변환 후 소숫점 제거
     const formatMarketCapEok = (val) => {
       const n = Number(val);
       if (!Number.isFinite(n)) return "-";
-      return Math.floor(n).toLocaleString() + "억";
+      return Math.floor(n / 100000000).toLocaleString() + "억";
     };
 
     if (data.top_stocks && data.top_stocks.length > 0) {
@@ -2363,12 +2429,329 @@
           button.innerHTML = originalText;
         });
     });
+
+  // ---------------------------
+  // 매수 제외 종목 관리
+  // ---------------------------
+  let excludedStocks = [];
+  let excludedLookup = null; // { code, promise, found }
+  let excludedLookupTimer = null;
+  let excludedDetailMessageTimer = null;
+  const excludedCodeInput = document.getElementById("excluded-stock-code");
+  const excludedNameInput = document.getElementById("excluded-stock-name");
+  const excludedAddBtn = document.getElementById("excluded-stock-add-btn");
+  const excludedHint = document.getElementById("excluded-stock-hint");
+  const excludedFilter = document.getElementById("excluded-stocks-filter");
+  const excludedDefaultHint = excludedHint.textContent.trim();
+
+  function escapeExcludedHtml(value) {
+    return String(value ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#039;");
+  }
+
+  function normalizeExcludedCode(value) {
+    let s = String(value ?? "").trim().toUpperCase();
+    if (s.length === 7 && s.startsWith("A")) s = s.slice(1);
+    if (/^\d{1,5}$/.test(s)) s = s.padStart(6, "0");
+    return /^[0-9A-Z]{6}$/.test(s) ? s : "";
+  }
+
+  function isExcludedStock(code) {
+    return excludedStocks.some((x) => x.stock_code === code);
+  }
+
+  function excludedLabel(code, name) {
+    return name ? `${name}(${code})` : code;
+  }
+
+  function showExcludedMessage(id, message, type) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.className = `alert alert-${type} py-2 ${id === "excluded-stock-message" ? "mt-3 mb-0" : "mb-2"}`;
+    el.textContent = message;
+    if (id === "excluded-stock-detail-message") {
+      clearTimeout(excludedDetailMessageTimer);
+      excludedDetailMessageTimer = setTimeout(() => el.classList.add("d-none"), type === "success" ? 3000 : 6000);
+    }
+  }
+
+  function requestExcludedApi(url, options) {
+    return fetch(url, options)
+      .then((r) => {
+        if (r.status === 404 || r.status === 405) {
+          throw new Error("매수 제외 종목 기능을 사용하려면 자동매매 서버를 재시작해주세요.");
+        }
+        return r.json();
+      })
+      .then((data) => {
+        if (!data.success) throw new Error(data.message || "요청 처리에 실패했습니다.");
+        return data;
+      });
+  }
+
+  function setExcludedStocks(items) {
+    excludedStocks = Array.isArray(items) ? items : [];
+    const badge = document.getElementById("excluded-stocks-badge");
+    badge.textContent = excludedStocks.length;
+    badge.classList.toggle("bg-danger", excludedStocks.length > 0);
+    badge.classList.toggle("bg-secondary", excludedStocks.length === 0);
+    renderExcludedStocks();
+    document.querySelectorAll("#executionDetailContent [data-excluded-code]").forEach((btn) => {
+      btn.outerHTML = renderExcludedStockToggle(btn.dataset.excludedCode, btn.dataset.excludedName);
+    });
+  }
+
+  function loadExcludedStocks() {
+    return requestExcludedApi("/api/auto-trading/excluded-stocks")
+      .then((data) => setExcludedStocks(data.data))
+      .catch((e) => {
+        document.getElementById("excluded-stocks-badge").textContent = "!";
+        throw e;
+      });
+  }
+
+  function addExcludedStock(code, name) {
+    return requestExcludedApi("/api/auto-trading/excluded-stocks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stock_code: code, stock_name: name || "" }),
+    }).then((data) => {
+      setExcludedStocks(data.data);
+      return data.item;
+    });
+  }
+
+  function removeExcludedStock(code) {
+    return requestExcludedApi(`/api/auto-trading/excluded-stocks/${encodeURIComponent(code)}`, {
+      method: "DELETE",
+    }).then((data) => setExcludedStocks(data.data));
+  }
+
+  function renderExcludedStocks() {
+    const tbody = document.getElementById("excluded-stocks-tbody");
+    document.getElementById("excluded-stocks-count").textContent = excludedStocks.length;
+    const showFilter = excludedStocks.length > 5 || excludedFilter.value !== "";
+    excludedFilter.classList.toggle("d-none", !showFilter);
+    let keyword = excludedFilter.value.trim().toUpperCase();
+    if (/^A\d/.test(keyword)) keyword = keyword.slice(1);
+    const items = excludedStocks.filter((x) =>
+      !keyword || x.stock_code.includes(keyword) || String(x.stock_name || "").toUpperCase().includes(keyword)
+    );
+    if (!items.length) {
+      const empty = excludedStocks.length ? "검색 결과가 없습니다." : "등록된 매수 제외 종목이 없습니다.";
+      tbody.innerHTML = `<tr><td colspan="4" class="text-center text-muted py-3">${empty}</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = items.map((x) => `
+      <tr>
+        <td><code>${escapeExcludedHtml(x.stock_code)}</code></td>
+        <td>${escapeExcludedHtml(x.stock_name || "-")}</td>
+        <td class="text-muted small">${escapeExcludedHtml(String(x.added_at || "-").slice(0, 16))}</td>
+        <td class="text-end">
+          <button type="button" class="btn btn-sm btn-outline-danger" data-remove-excluded="${escapeExcludedHtml(x.stock_code)}">
+            <i class="fas fa-trash-alt"></i> 삭제
+          </button>
+        </td>
+      </tr>
+    `).join("");
+  }
+
+  function renderExcludedStockToggle(rawCode, rawName) {
+    const code = normalizeExcludedCode(rawCode);
+    if (!code) return "-";
+    const name = rawName || "";
+    const attrs = `data-excluded-code="${escapeExcludedHtml(code)}" data-excluded-name="${escapeExcludedHtml(name)}"`;
+    if (isExcludedStock(code)) {
+      return `<button type="button" class="btn btn-sm btn-danger text-nowrap" ${attrs} title="클릭하면 매수 제외를 해제합니다"><i class="fas fa-ban me-1"></i>제외됨</button>`;
+    }
+    return `<button type="button" class="btn btn-sm btn-outline-danger text-nowrap" ${attrs} title="매수 제외 종목에 추가"><i class="fas fa-ban me-1"></i>제외</button>`;
+  }
+
+  function resetExcludedForm() {
+    clearTimeout(excludedLookupTimer);
+    excludedLookup = null;
+    excludedCodeInput.value = "";
+    excludedNameInput.value = "";
+    excludedHint.textContent = excludedDefaultHint;
+  }
+
+  function lookupExcludedStock(code) {
+    if (excludedLookup && excludedLookup.code === code) return excludedLookup.promise;
+    const lookup = { code, found: false, done: false };
+    excludedLookup = lookup;
+    excludedHint.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>종목명 조회 중...';
+    lookup.promise = requestExcludedApi(`/api/auto-trading/excluded-stocks/lookup?stock_code=${encodeURIComponent(code)}`)
+      .then((data) => {
+        const name = data.data?.stock_name || "";
+        lookup.found = !!name;
+        if (excludedLookup === lookup) {
+          if (name && !excludedNameInput.value.trim()) excludedNameInput.value = name;
+          excludedHint.textContent = name
+            ? `${excludedLabel(code, name)} 종목을 확인했습니다.`
+            : (data.message || "종목명을 찾지 못했습니다.");
+        }
+      })
+      .catch((e) => {
+        if (excludedLookup === lookup) excludedHint.textContent = e.message;
+      })
+      .finally(() => { lookup.done = true; });
+    return lookup.promise;
+  }
+
+  excludedCodeInput.addEventListener("input", function () {
+    const pos = this.selectionStart;
+    this.value = this.value.toUpperCase().replace(/[^0-9A-Z]/g, "");
+    this.setSelectionRange(pos, pos);
+    clearTimeout(excludedLookupTimer);
+    excludedLookup = null;
+    excludedNameInput.value = "";
+    excludedHint.textContent = excludedDefaultHint;
+
+    const raw = this.value;
+    // A 프리픽스 입력 중(6자리째)에는 조회하지 않음
+    const complete = raw.startsWith("A") ? raw.length === 7 : raw.length === 6;
+    const code = complete ? normalizeExcludedCode(raw) : "";
+    if (!code) return;
+    if (isExcludedStock(code)) {
+      excludedHint.textContent = `${code}는 이미 제외 종목에 등록되어 있습니다.`;
+      return;
+    }
+    excludedLookupTimer = setTimeout(() => lookupExcludedStock(code), 400);
+  });
+
+  document.getElementById("excluded-stock-form").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    if (excludedAddBtn.disabled) return;
+    const code = normalizeExcludedCode(excludedCodeInput.value);
+    if (!code) {
+      showExcludedMessage("excluded-stock-message", "종목코드 형식이 올바르지 않습니다. (예: 005930)", "warning");
+      excludedCodeInput.focus();
+      return;
+    }
+    if (isExcludedStock(code)) {
+      showExcludedMessage("excluded-stock-message", `${code}는 이미 제외 종목에 등록되어 있습니다.`, "warning");
+      return;
+    }
+
+    clearTimeout(excludedLookupTimer);
+    excludedCodeInput.value = code;
+    const originalText = excludedAddBtn.innerHTML;
+    excludedAddBtn.disabled = true;
+    excludedAddBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>처리 중';
+    excludedCodeInput.readOnly = true;
+    try {
+      if (!excludedNameInput.value.trim()) {
+        const alreadyChecked = excludedLookup && excludedLookup.code === code && excludedLookup.done;
+        await lookupExcludedStock(code);
+        if (!excludedNameInput.value.trim() && !alreadyChecked) {
+          showExcludedMessage("excluded-stock-message", "종목명을 확인하지 못했습니다. 종목명을 입력하거나, 추가 버튼을 한 번 더 누르면 코드만 등록합니다.", "warning");
+          excludedNameInput.focus();
+          return;
+        }
+      }
+      const item = await addExcludedStock(code, excludedNameInput.value.trim());
+      excludedFilter.value = "";
+      renderExcludedStocks();
+      resetExcludedForm();
+      showExcludedMessage("excluded-stock-message", `${excludedLabel(item.stock_code, item.stock_name)} 종목을 매수 제외에 추가했습니다.`, "success");
+      excludedCodeInput.focus();
+    } catch (err) {
+      showExcludedMessage("excluded-stock-message", err.message, "danger");
+    } finally {
+      excludedCodeInput.readOnly = false;
+      excludedAddBtn.disabled = false;
+      excludedAddBtn.innerHTML = originalText;
+    }
+  });
+
+  excludedFilter.addEventListener("input", renderExcludedStocks);
+
+  document.getElementById("excluded-stocks-tbody").addEventListener("click", function (e) {
+    const btn = e.target.closest("[data-remove-excluded]");
+    if (!btn) return;
+    const code = btn.dataset.removeExcluded;
+    const item = excludedStocks.find((x) => x.stock_code === code) || {};
+    const label = excludedLabel(code, item.stock_name);
+    if (!confirm(`${label} 종목을 매수 제외 목록에서 삭제할까요?`)) return;
+    btn.disabled = true;
+    removeExcludedStock(code)
+      .then(() => showExcludedMessage("excluded-stock-message", `${label} 종목을 매수 제외 목록에서 삭제했습니다.`, "success"))
+      .catch((err) => {
+        btn.disabled = false;
+        showExcludedMessage("excluded-stock-message", err.message, "danger");
+      });
+  });
+
+  document.getElementById("executionDetailContent").addEventListener("click", function (e) {
+    const btn = e.target.closest("[data-excluded-code]");
+    if (!btn) return;
+    const code = btn.dataset.excludedCode;
+    const name = btn.dataset.excludedName;
+    const label = excludedLabel(code, name);
+    const removing = isExcludedStock(code);
+    const question = removing
+      ? `${label} 종목의 매수 제외를 해제할까요?`
+      : `${label} 종목을 매수 제외 종목에 추가할까요?`;
+    if (!confirm(question)) return;
+    btn.disabled = true;
+    (removing ? removeExcludedStock(code) : addExcludedStock(code, name))
+      .then(() => showExcludedMessage(
+        "excluded-stock-detail-message",
+        removing ? `${label} 종목의 매수 제외를 해제했습니다.` : `${label} 종목을 매수 제외에 추가했습니다.`,
+        "success"
+      ))
+      .catch((err) => {
+        btn.disabled = false;
+        showExcludedMessage("excluded-stock-detail-message", err.message, "danger");
+      });
+  });
+
+  const excludedModalEl = document.getElementById("excludedStocksModal");
+  excludedModalEl.addEventListener("shown.bs.modal", () => excludedCodeInput.focus());
+
+  document.getElementById("excluded-stocks-btn").addEventListener("click", function () {
+    resetExcludedForm();
+    excludedFilter.value = "";
+    document.getElementById("excluded-stock-message").classList.add("d-none");
+    renderExcludedStocks();
+    bootstrap.Modal.getOrCreateInstance(excludedModalEl).show();
+    loadExcludedStocks().catch((err) => showExcludedMessage("excluded-stock-message", err.message, "danger"));
+  });
+
+  loadExcludedStocks().catch(() => {});
 </script>
 
 <style>
 /* 핫핑크 배지 색상 */
 .bg-hotpink {
     background-color: #ff69b4 !important;
+}
+
+/* 매수 제외 종목 관리 모달: 흰 배경 위 가독성 */
+#excludedStocksModal .modal-body,
+#excludedStocksModal .form-label {
+    color: #212529;
+}
+#excludedStocksModal .form-text {
+    color: #6c757d !important;
+}
+#excludedStocksModal .form-control::placeholder {
+    color: #adb5bd;
+}
+/* 실행 상세 Top 40 어디서 눌러도 결과가 보이도록 고정 */
+#excluded-stock-detail-message {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    z-index: 1060;
+    max-width: 90vw;
+    border: 1px solid currentColor;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
 }
 </style>
 {% endblock %}

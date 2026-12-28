@@ -354,6 +354,7 @@ class DeepLearningAnalyzer:
         exclude_upper_limit_gte_29=True,
         exclude_lower_limit_lte_m29=True,
         exclude_atr_ge_11=True,
+        user_excluded_stocks=None,
         include_sell_candidates=None,
         sell_results=None,
         server_type=None,
@@ -374,6 +375,7 @@ class DeepLearningAnalyzer:
             exclude_upper_limit_gte_29: 당일등락률 ≥ +29% (상한가) 이면 스킵 후 다음 순위 리필
             exclude_lower_limit_lte_m29: 당일등락률 ≤ -29% (하한가) 이면 스킵 후 다음 순위 리필
             exclude_atr_ge_11: ATRr_20 ≥ 11 이면 스킵 후 다음 순위 리필
+            user_excluded_stocks: 사용자 지정 제외 종목코드 목록. 해당 종목은 스킵 후 다음 순위 리필
             include_sell_candidates: 매도 예정 종목 코드 리스트 (팝업에서 상위 매수고려대상에 추가)
             sell_results: 매도 주문 실행 결과 (성공한 종목만 보유종목에서 제거)
             
@@ -579,12 +581,17 @@ class DeepLearningAnalyzer:
                 except (TypeError, ValueError, KeyError):
                     return None
 
+            user_excluded_set = {_norm_code(x) for x in (user_excluded_stocks or []) if x}
+
             selected_codes = []
             selected_records = []
             for _, row in universe_df.iterrows():
                 if len(selected_records) >= int(top_n):
                     break
                 sc = _norm_code(row.get('__norm_code') or row.get('종목코드', ''))
+                if sc in user_excluded_set:
+                    excluded_reason_map.setdefault(sc, "user_excluded")
+                    continue
                 if exclude_bb_gt_1_2 and 'BB_Position' in row.index:
                     try:
                         _bb = row.get('BB_Position')
@@ -678,6 +685,7 @@ class DeepLearningAnalyzer:
                 "exclude_upper_limit_gte_29": bool(exclude_upper_limit_gte_29),
                 "exclude_lower_limit_lte_m29": bool(exclude_lower_limit_lte_m29),
                 "exclude_atr_ge_11": bool(exclude_atr_ge_11),
+                "user_excluded_stocks": sorted(user_excluded_set),
                 "total_input": int(len(result_df)),
                 "total_after_filters": int(len(working_df)),
                 "total_universe": int(len(universe_df)),

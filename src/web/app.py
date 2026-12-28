@@ -2764,6 +2764,9 @@ def get_analysis_result():
 
         data = request.get_json() or {}
         force_realtime = data.get('force_realtime', True)  # 기본값: 실시간 분석
+
+        from src.utils.excluded_stocks import get_excluded_stock_codes
+        user_excluded_stocks = get_excluded_stock_codes(server_type)
         
         # 키움 API 인증 상태 확인
         try:
@@ -2948,6 +2951,7 @@ def get_analysis_result():
                 exclude_upper_limit_gte_29=strategy_params.get('exclude_upper_limit_gte_29', True),
                 exclude_lower_limit_lte_m29=strategy_params.get('exclude_lower_limit_lte_m29', True),
                 exclude_atr_ge_11=strategy_params.get('exclude_atr_ge_11', True),
+                user_excluded_stocks=user_excluded_stocks,
                 include_sell_candidates=clean_sell_candidates,  # A 프리픽스 제거된 매도 예정 종목을 매수 대상에 포함
                 server_type=server_type
             )
@@ -3033,6 +3037,91 @@ def get_analysis_result():
             'success': False,
             'message': f'분석 결과 조회 중 오류가 발생했습니다: {str(e)}'
         }), 500
+
+@app.route('/api/auto-trading/excluded-stocks', methods=['GET'])
+def get_excluded_stocks():
+    """사용자 지정 매수 제외 종목 목록 조회"""
+    try:
+        from src.utils.excluded_stocks import load_excluded_stocks
+        server_type = get_request_server_type()
+        return jsonify({'success': True, 'data': load_excluded_stocks(server_type)})
+    except Exception as e:
+        get_web_logger().error(f"매수 제외 종목 조회 실패: {e}")
+        return jsonify({'success': False, 'message': str(e)})
+
+
+@app.route('/api/auto-trading/excluded-stocks/lookup', methods=['GET'])
+def lookup_excluded_stock():
+    """제외 종목 추가 전 종목코드 정규화 및 종목명 조회"""
+    try:
+        from src.utils.excluded_stocks import normalize_stock_code, find_stock_name_locally
+        server_type = get_request_server_type()
+        code = normalize_stock_code(request.args.get('stock_code'))
+        if not code:
+            return jsonify({'success': False, 'message': '종목코드 형식이 올바르지 않습니다. (예: 005930)'})
+
+        name = find_stock_name_locally(server_type, code)
+        source = 'history' if name else ''
+        message = ''
+        if not name:
+            from src.api.auth import KiwoomAuth
+            from src.api.quote import KiwoomQuote
+            if KiwoomAuth(server_type).is_token_valid():
+                info = KiwoomQuote(server_type).get_stock_basic_info(code) or {}
+                if info.get('return_code') == 0 and str(info.get('stk_nm') or '').strip():
+                    name = str(info.get('stk_nm')).strip()
+                    source = 'kiwoom'
+                else:
+                    message = '키움에서 종목명을 찾지 못했습니다. 종목코드를 확인하거나 종목명을 직접 입력해주세요.'
+            else:
+                message = '키움 로그인 전이라 종목명을 조회하지 못했습니다. 종목명을 직접 입력하거나 비워둘 수 있습니다.'
+
+        return jsonify({
+            'success': True,
+            'data': {'stock_code': code, 'stock_name': name, 'source': source},
+            'message': message,
+        })
+    except Exception as e:
+        get_web_logger().error(f"종목명 조회 실패: {e}")
+        return jsonify({'success': False, 'message': f'종목명 조회 실패: {str(e)}'})
+
+
+@app.route('/api/auto-trading/excluded-stocks', methods=['POST'])
+def add_excluded_stock_api():
+    """사용자 지정 매수 제외 종목 추가"""
+    try:
+        from src.utils.excluded_stocks import add_excluded_stock, normalize_stock_code, find_stock_name_locally
+        server_type = get_request_server_type()
+        data = request.get_json(silent=True) or {}
+        code = normalize_stock_code(data.get('stock_code'))
+        if not code:
+            return jsonify({'success': False, 'message': '종목코드 형식이 올바르지 않습니다. (예: 005930)'})
+        name = str(data.get('stock_name') or '').strip() or find_stock_name_locally(server_type, code)
+        item, items = add_excluded_stock(server_type, code, name)
+        get_web_logger().info(f"매수 제외 종목 추가 ({server_type}): {item['stock_name']}({code})")
+        return jsonify({'success': True, 'item': item, 'data': items})
+    except ValueError as e:
+        return jsonify({'success': False, 'message': str(e)})
+    except Exception as e:
+        get_web_logger().error(f"매수 제외 종목 추가 실패: {e}")
+        return jsonify({'success': False, 'message': str(e)})
+
+
+@app.route('/api/auto-trading/excluded-stocks/<stock_code>', methods=['DELETE'])
+def remove_excluded_stock_api(stock_code):
+    """사용자 지정 매수 제외 종목 삭제"""
+    try:
+        from src.utils.excluded_stocks import remove_excluded_stock
+        server_type = get_request_server_type()
+        items = remove_excluded_stock(server_type, stock_code)
+        get_web_logger().info(f"매수 제외 종목 삭제 ({server_type}): {stock_code}")
+        return jsonify({'success': True, 'data': items})
+    except ValueError as e:
+        return jsonify({'success': False, 'message': str(e)})
+    except Exception as e:
+        get_web_logger().error(f"매수 제외 종목 삭제 실패: {e}")
+        return jsonify({'success': False, 'message': str(e)})
+
 
 @app.route('/api/auto-trading/execute-with-candidates', methods=['POST'])
 def execute_auto_trading_with_candidates():
